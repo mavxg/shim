@@ -73,9 +73,103 @@ jobs:
           path: pymw-${{ matrix.python-version }}-amd64.exe
           if-no-files-found: error
 
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Full patch versions are pinned: the embeddable zip URL needs one,
+          # and 3.12.10 is the last 3.12 with Windows binaries.
+          - python-version: '3.12'
+            python-full: '3.12.10'
+          - python-version: '3.13'
+            python-full: '3.13.11'
+    steps:
+      - uses: actions/checkout@v7
+
+      # Only used to build deterministic base.zip / app.zip; the assembled
+      # runtime never touches it.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: x64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pym-${{ matrix.python-version }}-amd64.exe
+          path: bin
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pymw-${{ matrix.python-version }}-amd64.exe
+          path: bin
+
+      - name: Assemble throwaway runtime and fake app deployment
+        shell: pwsh
+        run: >
+          .\ci\assemble.ps1
+          -PythonFull '${{ matrix.python-full }}'
+          -BinDir '${{ github.workspace }}\bin'
+          -Root '${{ github.workspace }}\smoke'
+
+      - name: 'Module mode: testmod.exe runs testmod.__main__ with args intact'
+        shell: pwsh
+        run: '& "$env:SMOKE_APP\testmod.exe" argv a b c'
+
+      - name: 'D10: sys.path order exactly as specified'
+        shell: pwsh
+        run: '& "$env:SMOKE_APP\testmod.exe" syspath'
+
+      - name: 'D10: app.zip shadows base.zip'
+        shell: pwsh
+        run: '& "$env:SMOKE_APP\testmod.exe" shadow'
+
+      - name: 'D3/D6: multiprocessing spawn re-entry (ProcessPoolExecutor)'
+        shell: pwsh
+        run: '& "$env:SMOKE_APP\testmod.exe" mp'
+
+      - name: 'D8: PYTHONPATH cannot reach sys.path'
+        shell: pwsh
+        env:
+          PYTHONPATH: ${{ env.SMOKE_POISON }}
+        run: '& "$env:SMOKE_APP\testmod.exe" env "$env:SMOKE_POISON"'
+
+      - name: 'D7: bare pym.exe exits non-zero with the usage message'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'pym-stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'pym-stderr.txt'
+          $p = Start-Process -FilePath "$env:SMOKE_APP\pym.exe" -Wait -PassThru `
+                 -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+          $stderr = Get-Content -LiteralPath $err -Raw
+          Write-Host "exit code: $($p.ExitCode)"
+          Write-Host "stderr: $stderr"
+          if ($p.ExitCode -eq 0) {
+            throw 'bare pym.exe exited 0; D7 requires a non-zero exit'
+          }
+          if ($stderr -notmatch 'python -m <module>') {
+            throw 'bare pym.exe did not print the usage message on stderr'
+          }
+
+      - name: 'D9: testmod_gui.exe (GUI subsystem) runs headless'
+        shell: pwsh
+        run: |
+          $sentinel = Join-Path $env:SMOKE_APP 'gui-sentinel.txt'
+          if (Test-Path -LiteralPath $sentinel) { Remove-Item -LiteralPath $sentinel -Force }
+          $p = Start-Process -FilePath "$env:SMOKE_APP\testmod_gui.exe" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            throw "testmod_gui.exe exited $($p.ExitCode), expected 0"
+          }
+          if (-not (Test-Path -LiteralPath $sentinel)) {
+            throw 'testmod_gui.exe did not write gui-sentinel.txt'
+          }
+          Get-Content -LiteralPath $sentinel
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
