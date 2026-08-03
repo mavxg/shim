@@ -137,6 +137,9 @@ def check_guimod(args):
     import testmod_gui
 
     print("testmod_gui -> %s" % testmod_gui.__file__)
+
+
+def check_env(args):
     """D8: use_environment=0 — PYTHON* vars cannot reach sys.path."""
     if not args:
         raise AssertionError("check_env needs the poison directory as an arg")

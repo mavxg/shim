@@ -16,7 +16,10 @@ def main(argv):
     name = argv[1]
     check = getattr(checks, "check_" + name, None)
     if check is None:
-        print("no such check: %r" % name, file=sys.stderr)
+        known = sorted(a[len("check_"):] for a in dir(checks)
+                       if a.startswith("check_"))
+        print("no such check: %r (have: %s)" % (name, ", ".join(known)),
+              file=sys.stderr)
         return 2
     check(argv[2:])
     print("PASS: %s" % name)
