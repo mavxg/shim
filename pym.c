@@ -344,7 +344,18 @@ static int pym_main(int argc, wchar_t **argv)
     config.safe_path           = 1;  /* nothing auto-prepended to sys.path */
     config.site_import         = 1;  /* D4: site + sitecustomize drive layering */
     config.write_bytecode      = 0;
+#ifdef PYMW
+    /* pymw has no stderr, and faulthandler=1 makes Py_InitializeFromConfig
+     * enable it eagerly: faulthandler.enable() defaults to file=sys.stderr,
+     * which is None here, so init fails with "failed to enable faulthandler"
+     * (3.13 Modules/faulthandler.c:116-117,1328,1362-1365 reached from
+     * Python/pylifecycle.c:1223). D8 assumed it would be inert under pymw; it
+     * is fatal, and the resulting D9 MessageBox hangs headless runs forever.
+     * Matching stock pythonw, which does not enable faulthandler either. */
+    config.faulthandler        = 0;
+#else
     config.faulthandler        = 1;
+#endif
 
     /* D5: home MUST be non-empty or a stray python3XX._pth would override
      * everything below. D11: junction paths kept as-is, never resolved. */

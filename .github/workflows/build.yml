@@ -189,6 +189,39 @@ jobs:
           }
           Get-Content -LiteralPath $sentinel
 
+      # Discriminator, diagnostic only — never fails the job. Redirection gives
+      # the GUI process a real sys.stderr, so a failure that only happens when
+      # stderr is None (faulthandler, D8) disappears here; one that persists is
+      # something else.
+      - name: 'D9 diagnosis: rerun with stderr redirected'
+        if: failure()
+        shell: pwsh
+        run: |
+          if (-not $env:SMOKE_APP) {
+            Write-Host 'no deployment assembled; nothing to diagnose'
+            exit 0
+          }
+          $sentinel = Join-Path $env:SMOKE_APP 'gui-sentinel.txt'
+          if (Test-Path -LiteralPath $sentinel) { Remove-Item -LiteralPath $sentinel -Force }
+          $err = Join-Path $env:RUNNER_TEMP 'gui-stderr.txt'
+          $out = Join-Path $env:RUNNER_TEMP 'gui-stdout.txt'
+          $p = Start-Process -FilePath "$env:SMOKE_APP\testmod_gui.exe" -PassThru `
+                 -RedirectStandardError $err -RedirectStandardOutput $out
+          if (-not $p.WaitForExit(60000)) {
+            $p.Kill()
+            Write-Host 'still hung with stderr redirected: the cause is not stderr-dependent'
+          }
+          else {
+            Write-Host "exit code: $($p.ExitCode)"
+            Write-Host "sentinel written: $(Test-Path -LiteralPath $sentinel)"
+          }
+          foreach ($f in $err, $out) {
+            if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 0) {
+              Write-Host "--- $(Split-Path -Leaf $f) ---"
+              Get-Content -LiteralPath $f
+            }
+          }
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, smoke]

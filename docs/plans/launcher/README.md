@@ -121,8 +121,15 @@ general interpreter that python.exe was removed to avoid.
 `use_environment=0`, `user_site_directory=0`, `pathconfig_warnings=0` (machine
 PYTHON* env vars can never alter apps); `utf8_mode=1`; `write_bytecode=0`
 (never litter `__pycache__` into the shared runtime — runtime build should
-precompile .pyc for loose packages); `faulthandler=1` (native crash tracebacks
-on stderr; inert in pymw where stderr is null).
+precompile .pyc for loose packages); `faulthandler=1` **in pym only** (native
+crash tracebacks on stderr).
+**Correction, found by B2's smoke test:** faulthandler is not inert in pymw, it
+is fatal. `Py_InitializeFromConfig` enables it eagerly via
+`faulthandler.enable()`, which defaults to `file=sys.stderr`; under the GUI
+subsystem that is None, so init fails with "failed to enable faulthandler" and
+pymw dies in a D9 MessageBox before the app ever runs — hanging headless CI.
+pymw therefore sets `faulthandler=0`, matching stock pythonw, which does not
+enable it either.
 
 ### D9. GUI error UX: MessageBox for launcher failures only
 pymw shows `MessageBoxW` for launcher-level failures (missing `runtime\`
@@ -226,6 +233,9 @@ concerns. **Rejected:** resolving to the physical runtime dir.
 - `Lib/multiprocessing/spawn.py:83-95` — child cmdline `[exe]+opts+['-c',prog,'--multiprocessing-fork']`.
 - `Lib/multiprocessing/spawn.py:160-183,229` — parent sys.path pickled to child and applied.
 - `Lib/multiprocessing/popen_spawn_win32.py:27,64-65` — WINENV swap when executable != _base_executable.
+- `Python/pylifecycle.c:1223-1226` — `_PyFaulthandler_Init(config->faulthandler)`; an error status aborts init.
+- `Modules/faulthandler.c:1362-1365` — `_PyStatus_ERR("failed to enable faulthandler")` when enabling fails.
+- `Modules/faulthandler.c:1328,116-117` — `enable()` defaults to `file=sys.stderr`; None raises RuntimeError (D8).
 
 ## Deliberately not doing
 
