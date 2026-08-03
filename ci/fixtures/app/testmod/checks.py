@@ -34,18 +34,38 @@ def _expected_sys_path():
 
 
 def check_argv(args):
-    """Module mode: the exe basename picks the module, args pass through."""
-    if sys.argv[0] != sys.executable:
+    """Module mode: the exe basename picks the module, args pass through.
+
+    Note argv[0]: runpy runs -m with alter_argv=1, so it rewrites sys.argv[0]
+    to the module's file, exactly as `python -m testmod` does. The launcher's
+    own path is sys.executable (D3), not argv[0].
+    """
+    exe = sys.executable
+    if os.path.basename(exe).lower() != "testmod.exe":
         raise AssertionError(
-            "sys.argv[0] is %r, expected the launcher path %r"
-            % (sys.argv[0], sys.executable))
-    tail = args[-3:]
-    if tail != ["a", "b", "c"]:
+            "sys.executable is %r, expected the testmod.exe hard link" % exe)
+
+    spec = getattr(sys.modules["__main__"], "__spec__", None)
+    spec_name = getattr(spec, "name", None)
+    if spec_name != "testmod.__main__":
         raise AssertionError(
-            "sys.argv tail is %r, expected ['a', 'b', 'c']" % (tail,))
-    if __name__ != "testmod.checks":
-        raise AssertionError("checks module imported as %r" % __name__)
-    print("sys.argv tail: %s" % " ".join(tail))
+            "__main__ is %r, expected 'testmod.__main__' — the exe basename "
+            "did not select the module" % spec_name)
+
+    expected_argv0 = os.path.join(_exe_dir(), "app", "testmod", "__main__.py")
+    if not _same(sys.argv[0], expected_argv0):
+        raise AssertionError(
+            "sys.argv[0] is %r, expected the app-layer module file %r"
+            % (sys.argv[0], expected_argv0))
+
+    if sys.argv[1:] != ["argv", "a", "b", "c"]:
+        raise AssertionError(
+            "sys.argv[1:] is %r, expected ['argv', 'a', 'b', 'c'] — arguments "
+            "were not passed through verbatim" % (sys.argv[1:],))
+
+    print("sys.executable: %s" % exe)
+    print("__main__:       %s" % spec_name)
+    print("sys.argv tail:  %s" % " ".join(args[-3:]))
 
 
 def check_syspath(args):
