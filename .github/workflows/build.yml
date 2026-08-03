@@ -1,0 +1,86 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python-version: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: x64
+
+      - name: Locate Python headers and import libs
+        id: py
+        shell: pwsh
+        run: |
+          $include = python -c "import sysconfig; print(sysconfig.get_path('include'))"
+          $libs = python -c "import os, sys; print(os.path.join(sys.base_prefix, 'libs'))"
+          $tag = '${{ matrix.python-version }}'.Replace('.', '')
+          "include=$include" >> $env:GITHUB_OUTPUT
+          "libs=$libs" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile pym.exe (console)
+        shell: cmd
+        run: >
+          cl /O2 /W4 /MT
+          /I "${{ steps.py.outputs.include }}"
+          pym.c /Fe:pym-${{ matrix.python-version }}-amd64.exe
+          /link /SUBSYSTEM:CONSOLE
+          /LIBPATH:"${{ steps.py.outputs.libs }}"
+          python${{ steps.py.outputs.tag }}.lib delayimp.lib user32.lib
+          /DELAYLOAD:python${{ steps.py.outputs.tag }}.dll
+
+      - name: Compile pymw.exe (GUI)
+        shell: cmd
+        run: >
+          cl /O2 /W4 /MT /DPYMW
+          /I "${{ steps.py.outputs.include }}"
+          pym.c /Fe:pymw-${{ matrix.python-version }}-amd64.exe
+          /link /SUBSYSTEM:WINDOWS
+          /LIBPATH:"${{ steps.py.outputs.libs }}"
+          python${{ steps.py.outputs.tag }}.lib delayimp.lib user32.lib
+          /DELAYLOAD:python${{ steps.py.outputs.tag }}.dll
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pym-${{ matrix.python-version }}-amd64.exe
+          path: pym-${{ matrix.python-version }}-amd64.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pymw-${{ matrix.python-version }}-amd64.exe
+          path: pymw-${{ matrix.python-version }}-amd64.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
