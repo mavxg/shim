@@ -153,12 +153,34 @@ jobs:
             throw 'bare pym.exe did not print the usage message on stderr'
           }
 
+      # Runs the GUI module's import through the console launcher, where a
+      # failure reaches stderr instead of an undismissable MessageBox.
+      - name: 'D9 probe: testmod_gui resolves under the console launcher'
+        shell: pwsh
+        run: '& "$env:SMOKE_APP\testmod.exe" guimod'
+
       - name: 'D9: testmod_gui.exe (GUI subsystem) runs headless'
         shell: pwsh
         run: |
           $sentinel = Join-Path $env:SMOKE_APP 'gui-sentinel.txt'
           if (Test-Path -LiteralPath $sentinel) { Remove-Item -LiteralPath $sentinel -Force }
-          $p = Start-Process -FilePath "$env:SMOKE_APP\testmod_gui.exe" -Wait -PassThru
+
+          # Never wait unbounded: pymw reports launcher errors with MessageBoxW
+          # (D9), and a modal dialog on a headless runner blocks until the job
+          # times out. Bound it, report what the dialog was, then kill.
+          $p = Start-Process -FilePath "$env:SMOKE_APP\testmod_gui.exe" -PassThru
+          if (-not $p.WaitForExit(60000)) {
+            $live = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+            if ($live) {
+              $live.Refresh()
+              Write-Host "main window title: '$($live.MainWindowTitle)'"
+            }
+            $p.Kill()
+            throw 'testmod_gui.exe did not exit within 60s. A "pymw launcher" ' +
+                  'window title above means it is blocked on a MessageBox that ' +
+                  'nothing can dismiss headlessly; an empty title means it hung ' +
+                  'somewhere else.'
+          }
           if ($p.ExitCode -ne 0) {
             throw "testmod_gui.exe exited $($p.ExitCode), expected 0"
           }

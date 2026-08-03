@@ -126,7 +126,17 @@ def check_mp(args):
           % (parent, sorted({r[0] for r in results})))
 
 
-def check_env(args):
+def check_guimod(args):
+    """Resolve testmod_gui through the *console* launcher.
+
+    pymw can only report failures through a modal MessageBox, which nothing
+    can dismiss on a headless runner — so probe the same import here first,
+    where errors reach stderr. If this passes and pymw still hangs, the cause
+    is specific to the GUI subsystem, not to module resolution.
+    """
+    import testmod_gui
+
+    print("testmod_gui -> %s" % testmod_gui.__file__)
     """D8: use_environment=0 — PYTHON* vars cannot reach sys.path."""
     if not args:
         raise AssertionError("check_env needs the poison directory as an arg")
